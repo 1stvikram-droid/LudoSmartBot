@@ -47,6 +47,7 @@ public class BotService extends AccessibilityService {
     private long lastDiceTap = 0L;
     private boolean tokenTapPending = false;
     private long lastTokenTap = 0L;
+    private long screenshotCount = 0L;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -165,6 +166,11 @@ public class BotService extends AccessibilityService {
         botToggle = control(botEnabled ? "PAUSE" : "START", botEnabled ? 0xFF087F5B : 0xFF245A82);
         botToggle.setOnClickListener(v -> {
             botEnabled = !botEnabled;
+            if (botEnabled && !prefs.getBoolean("sequence_active", false)) {
+                botEnabled = false;
+                setStatus("First press START clone sequence in the main app.");
+                return;
+            }
             prefs.edit().putBoolean("bot_enabled", botEnabled).apply();
             botToggle.setText(botEnabled ? "PAUSE" : "START");
             botToggle.setBackground(bg(botEnabled ? 0xFF087F5B : 0xFF245A82, 7));
@@ -254,6 +260,10 @@ public class BotService extends AccessibilityService {
         if (prefs != null) prefs.edit().putInt("float_x", x).putInt("float_y", y).apply();
     }
 
+    private void setStatus(String message) {
+        if (progress != null) progress.setText(message);
+    }
+
     private void updateProgress() {
         if (progress == null || prefs == null) return;
         String q = prefs.getString("queue", "");
@@ -303,6 +313,13 @@ public class BotService extends AccessibilityService {
         scanHandler.postDelayed(() -> {
             if (!scanActive) return;
             try {
+                if (prefs != null) {
+                    botEnabled = prefs.getBoolean("bot_enabled", false);
+                    if (botToggle != null) {
+                        botToggle.setText(botEnabled ? "PAUSE" : "START");
+                        botToggle.setBackground(bg(botEnabled ? 0xFF087F5B : 0xFF245A82, 7));
+                    }
+                }
                 takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
                     new TakeScreenshotCallback() {
                         @Override public void onSuccess(ScreenshotResult result) {
@@ -312,16 +329,29 @@ public class BotService extends AccessibilityService {
                                 Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                                 if (hardware != null) bitmap = hardware.copy(Bitmap.Config.ARGB_8888, false);
                                 if (buffer != null) buffer.close();
-                                if (bitmap != null) runOcr(bitmap);
+                                if (bitmap != null) {
+                                    screenshotCount++;
+                                    if (botEnabled && prefs != null && prefs.getBoolean("sequence_active", false))
+                                        setStatus("Screen OK #" + screenshotCount + ". Checking dice...");
+                                    runOcr(bitmap);
+                                } else {
+                                    setStatus("Screenshot image conversion failed.");
+                                }
                             } catch (Exception ignored) {
                                 if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
                             } finally {
                                 scheduleScreenshot();
                             }
                         }
-                        @Override public void onFailure(int errorCode) { scheduleScreenshot(); }
+                        @Override public void onFailure(int errorCode) {
+                            setStatus("SCREENSHOT ERROR " + errorCode + ". Restart Accessibility service.");
+                            scheduleScreenshot();
+                        }
                     });
-            } catch (Exception ignored) { scheduleScreenshot(); }
+            } catch (Exception e) {
+                setStatus("SCREENSHOT ERROR: " + e.getClass().getSimpleName());
+                scheduleScreenshot();
+            }
         }, 1800);
     }
 
@@ -334,6 +364,7 @@ public class BotService extends AccessibilityService {
             textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener(result -> {
                     handleRecognizedText(result);
+                    if (prefs != null) botEnabled = prefs.getBoolean("bot_enabled", false);
                     if (botEnabled && prefs != null
                             && prefs.getBoolean("sequence_active", false)
                             && !hasPlayAgainText(result)) {
@@ -344,7 +375,7 @@ public class BotService extends AccessibilityService {
                         }
                     }
                 })
-                .addOnFailureListener(e -> { })
+                .addOnFailureListener(e -> setStatus("OCR ERROR: " + e.getClass().getSimpleName()))
                 .addOnCompleteListener(task -> {
                     if (!bitmap.isRecycled()) bitmap.recycle();
                 });
