@@ -211,6 +211,22 @@ public final class LudoVision {
         return null;
     }
 
+    /** Returns true when the tapped token's colour is still present at its old location. */
+    public static boolean hasTokenColorNear(Bitmap image, int x, int y, int expectedColor) {
+        if (image == null || image.isRecycled() || expectedColor < 0) return false;
+        float[] hsv = new float[3];
+        int hits = 0;
+        for (int oy=-18; oy<=18; oy+=6) {
+            for (int ox=-18; ox<=18; ox+=6) {
+                int px=Math.max(0,Math.min(image.getWidth()-1,x+ox));
+                int py=Math.max(0,Math.min(image.getHeight()-1,y+oy));
+                Color.colorToHSV(image.getPixel(px,py),hsv);
+                if (colorGroup(hsv)==expectedColor) hits++;
+            }
+        }
+        return hits >= 3;
+    }
+
     private static int sampleGroup(Bitmap image, float nx, float ny) {
         int x=Math.max(0,Math.min(image.getWidth()-1,(int)(image.getWidth()*nx)));
         int y=Math.max(0,Math.min(image.getHeight()-1,(int)(image.getHeight()*ny)));
