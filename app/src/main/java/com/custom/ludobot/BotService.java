@@ -373,7 +373,15 @@ public class BotService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         if (playBounds != null && now - lastPlayAgainTap > 5000) {
             lastPlayAgainTap = now;
-            tapScreen(playBounds.exactCenterX(), playBounds.exactCenterY());
+            int completed = prefs.getInt("games_done", 0);
+            int target = prefs.getInt("games_per_clone", 13);
+            boolean sequence = prefs.getBoolean("sequence_active", false);
+            if (sequence && completed >= target) {
+                // Finished the requested games for this clone: open the next selected clone.
+                scanHandler.postDelayed(this::nextClone, 900);
+            } else {
+                tapScreen(playBounds.exactCenterX(), playBounds.exactCenterY());
+            }
         }
     }
 
