@@ -4,7 +4,7 @@
 
     <application
         android:label="Ludo Smart Bot"
-        android:theme="@style/Theme.AppCompat.Light">
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar"
 
         <activity
             android:name=".MainActivity"
