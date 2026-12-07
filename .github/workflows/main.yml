@@ -27,8 +27,17 @@ jobs:
         echo "android.useAndroidX=true" >> gradle.properties
         echo "android.enableJetifier=true" >> gradle.properties
         mkdir -p app/src/main/res/xml
+
+        PKG=$(grep -rh "^package " app/src/main/java/ 2>/dev/null | head -n 1 | sed 's/package //;s/;//' | tr -d ' \r')
+        MAIN_ACT=$(grep -rl "extends.*Activity" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
+        ACC_SRV=$(grep -rl "extends.*AccessibilityService" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
+
+        [ -z "$PKG" ] && PKG="com.ludo.smartbot"
+        [ -z "$MAIN_ACT" ] && MAIN_ACT="MainActivity"
+        [ -z "$ACC_SRV" ] && ACC_SRV="LudoBotService"
+
         if [ ! -f app/src/main/AndroidManifest.xml ]; then
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          cat << EOF > app/src/main/AndroidManifest.xml
         <?xml version="1.0" encoding="utf-8"?>
         <manifest xmlns:android="http://android.com">
             <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -36,7 +45,7 @@ jobs:
                 android:label="Ludo Smart Bot"
                 android:theme="@style/Theme.AppCompat.Light.NoActionBar">
                 <activity
-                    android:name=".MainActivity"
+                    android:name="${PKG}.${MAIN_ACT}"
                     android:exported="true">
                     <intent-filter>
                         <action android:name="android.intent.action.MAIN" />
@@ -44,7 +53,7 @@ jobs:
                     </intent-filter>
                 </activity>
                 <service
-                    android:name=".LudoBotService"
+                    android:name="${PKG}.${ACC_SRV}"
                     android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                     android:exported="true">
                     <intent-filter>
@@ -58,6 +67,7 @@ jobs:
         </manifest>
         EOF
         fi
+
         if [ ! -f app/src/main/res/xml/accessibility_service_config.xml ]; then
           cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
         <?xml version="1.0" encoding="utf-8"?>
