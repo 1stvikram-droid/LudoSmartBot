@@ -85,10 +85,16 @@ public class BotService extends AccessibilityService {
         next.setOnClickListener(v -> nextClone());
         box.addView(next);
 
-        Button hide = new Button(this);
-        hide.setText("HIDE");
-        hide.setOnClickListener(v -> removeControls());
-        box.addView(hide);
+        Button stop = new Button(this);
+        stop.setText("STOP SEQUENCE");
+        stop.setOnClickListener(v -> {
+            botEnabled = false;
+            prefs.edit().putBoolean("bot_enabled", false)
+                .putBoolean("sequence_active", false).apply();
+            toggle.setText("BOT: OFF");
+            if (progress != null) progress.setText("Sequence stopped.");
+        });
+        box.addView(stop);
 
         header.setOnTouchListener(new View.OnTouchListener() {
             int startX, startY;
