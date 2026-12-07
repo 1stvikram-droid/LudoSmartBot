@@ -146,7 +146,7 @@ public class MainActivity extends AppCompatActivity {
         int firstDynamic = Math.max(0, root.getChildCount() - 1);
         while (root.getChildCount() > 0) {
             View v = root.getChildAt(root.getChildCount()-1);
-            if (v.getTag() != null && "app_entry".equals(v.getTag())) root.removeView(v);
+            if (v instanceof CheckBox) root.removeView(v);
             else break;
         }
         Intent launcher = new Intent(Intent.ACTION_MAIN, null);
@@ -169,7 +169,6 @@ public class MainActivity extends AppCompatActivity {
             cb.setTag(app.packageName);
             cb.setChecked(prefs.getBoolean("selected_" + app.packageName, false));
             checks.add(cb);
-            cb.setTag("app_entry");
             root.addView(cb, root.getChildCount()-1);
         }
         status.setText(ludoApps.size() + " matching launcher apps found. Select only the clones you want.");
@@ -213,7 +212,6 @@ public class MainActivity extends AppCompatActivity {
             status.setText("Allow floating controls first, then press START again.");
             return;
         }
-        startService(new Intent(this, BotService.class).setAction(BotService.ACTION_SHOW));
         launchCurrent();
     }
 
