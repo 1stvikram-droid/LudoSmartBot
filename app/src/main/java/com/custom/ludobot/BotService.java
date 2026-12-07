@@ -551,7 +551,7 @@ public class BotService extends AccessibilityService {
                 double cx=sumX/(double)count, cy=sumY/(double)count;
                 double dx=(cx-sw*0.5)/(sw*0.5), dy=(cy-sh*0.70)/(sh*0.5);
                 double score=dx*dx + dy*dy;
-                if (score < bestScore && !isOverBotControls(cx*scale,cy*scale)) {
+                if (score < bestScore && !isOverBotControls((float)(cx*scale),(float)(cy*scale))) {
                     bestScore=score;
                     bestX=(int)(cx*scale);
                     bestY=(int)(cy*scale);
