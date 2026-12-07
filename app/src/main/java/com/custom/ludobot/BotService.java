@@ -343,6 +343,9 @@ public class BotService extends AccessibilityService {
                 .putLong("home_app_launch_time", SystemClock.elapsedRealtime())
                 .putBoolean("awaiting_home_icon", false).apply();
             tokenTapPending = false;
+            awaitingMoveVerification = false;
+            tokenTapAttempts = 0;
+            lastTappedTokenX = lastTappedTokenY = lastTappedTokenColor = -1;
             resultCounted = false;
             if (progress != null) progress.setText("Opened visible Ludo icon " + (prefs.getInt("queue_index", 0) + 1)
                 + ". Playing " + prefs.getInt("games_per_clone", 13) + " games.");
