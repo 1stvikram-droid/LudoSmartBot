@@ -331,6 +331,7 @@ public class BotService extends AccessibilityService {
             boolean clicked = clickable.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
             if (!clicked) continue;
             prefs.edit().putString("visited_home_icons", visited + "|" + key + "|")
+                .putLong("home_app_launch_time", SystemClock.elapsedRealtime())
                 .putBoolean("awaiting_home_icon", false).apply();
             tokenTapPending = false;
             resultCounted = false;
@@ -416,6 +417,8 @@ public class BotService extends AccessibilityService {
                     if (prefs != null) botEnabled = prefs.getBoolean("bot_enabled", false);
                     if (botEnabled && prefs != null
                             && prefs.getBoolean("sequence_active", false)
+                            && !prefs.getBoolean("awaiting_home_icon", false)
+                            && SystemClock.elapsedRealtime() - prefs.getLong("home_app_launch_time", 0L) > 7000L
                             && !hasPlayAgainText(result)) {
                         if (tokenTapPending) {
                             detectAndTapBottomToken(bitmap);
