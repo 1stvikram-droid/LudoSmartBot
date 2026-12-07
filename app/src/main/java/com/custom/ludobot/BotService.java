@@ -5,23 +5,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
 import android.os.Build;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.view.accessibility.AccessibilityEvent;
 
 public class BotService extends AccessibilityService {
-    public static final String ACTION_SHOW = "com.custom.ludobot.SHOW_CONTROLS";
     private WindowManager wm;
     private View panel;
     private WindowManager.LayoutParams params;
     private SharedPreferences prefs;
     private TextView progress;
+    private boolean botEnabled = false;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -29,46 +28,54 @@ public class BotService extends AccessibilityService {
         showControls();
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (ACTION_SHOW.equals(intent == null ? null : intent.getAction())) showControls();
-        return START_STICKY;
-    }
-
     private void showControls() {
-        if (panel != null || !Settings.canDrawOverlays(this)) return;
-        wm = (WindowManager)getSystemService(WINDOW_SERVICE);
-        int type = Build.VERSION.SDK_INT >= 26
-            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            : WindowManager.LayoutParams.TYPE_PHONE;
+        if (panel != null) return;
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         params = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT);
+            PixelFormat.TRANSLUCENT
+        );
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 12; params.y = 180;
+        params.x = 12;
+        params.y = 180;
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(12, 10, 12, 10);
-        box.setBackgroundColor(0xEE202B3A);
+        box.setPadding(10, 8, 10, 8);
+        box.setBackgroundColor(0xEE172536);
+
         TextView header = new TextView(this);
-        header.setText("LUDO BOT  ⋮ drag");
+        header.setText("LUDO BOT  •  DRAG");
         header.setTextColor(0xFFFFFFFF);
-        header.setTextSize(14);
+        header.setTextSize(13);
+        header.setPadding(8, 6, 8, 6);
         box.addView(header);
+
         progress = new TextView(this);
         progress.setTextColor(0xFFFFFFFF);
         progress.setTextSize(12);
+        progress.setPadding(8, 4, 8, 6);
         box.addView(progress);
+
+        Button toggle = new Button(this);
+        toggle.setText("BOT: OFF");
+        toggle.setOnClickListener(v -> {
+            botEnabled = !botEnabled;
+            toggle.setText(botEnabled ? "BOT: ON" : "BOT: OFF");
+            prefs.edit().putBoolean("bot_enabled", botEnabled).apply();
+            updateProgress();
+        });
+        box.addView(toggle);
 
         Button game = new Button(this);
         game.setText("GAME +1");
         game.setOnClickListener(v -> {
-            int done = prefs.getInt("games_done",0)+1;
-            prefs.edit().putInt("games_done",done).apply();
+            int done = prefs.getInt("games_done", 0) + 1;
+            prefs.edit().putInt("games_done", done).apply();
             updateProgress();
         });
         box.addView(game);
@@ -78,59 +85,70 @@ public class BotService extends AccessibilityService {
         next.setOnClickListener(v -> nextClone());
         box.addView(next);
 
-        Button stop = new Button(this);
-        stop.setText("STOP");
-        stop.setOnClickListener(v -> {
-            prefs.edit().putBoolean("sequence_active",false).apply();
-            removeControls();
-        });
-        box.addView(stop);
+        Button hide = new Button(this);
+        hide.setText("HIDE");
+        hide.setOnClickListener(v -> removeControls());
+        box.addView(hide);
 
         header.setOnTouchListener(new View.OnTouchListener() {
-            int sx, sy; float tx, ty;
+            int startX, startY;
+            float downX, downY;
             @Override public boolean onTouch(View v, MotionEvent e) {
-                if (e.getAction()==MotionEvent.ACTION_DOWN) {
-                    sx=params.x; sy=params.y; tx=e.getRawX(); ty=e.getRawY(); return true;
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    startX = params.x; startY = params.y;
+                    downX = e.getRawX(); downY = e.getRawY();
+                    return true;
                 }
-                if (e.getAction()==MotionEvent.ACTION_MOVE) {
-                    params.x=sx+(int)(e.getRawX()-tx);
-                    params.y=sy+(int)(e.getRawY()-ty);
-                    wm.updateViewLayout(panel,params); return true;
+                if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    params.x = startX + (int)(e.getRawX() - downX);
+                    params.y = startY + (int)(e.getRawY() - downY);
+                    try { wm.updateViewLayout(panel, params); } catch (Exception ignored) {}
+                    return true;
                 }
-                return e.getAction()==MotionEvent.ACTION_UP;
+                return e.getAction() == MotionEvent.ACTION_UP;
             }
         });
-        panel=box;
-        try { wm.addView(panel,params); updateProgress(); }
-        catch (Exception e) { panel=null; }
+
+        panel = box;
+        try {
+            wm.addView(panel, params);
+            botEnabled = prefs.getBoolean("bot_enabled", false);
+            toggle.setText(botEnabled ? "BOT: ON" : "BOT: OFF");
+            updateProgress();
+        } catch (RuntimeException e) {
+            panel = null;
+            progress = null;
+        }
     }
 
     private void updateProgress() {
-        if (progress==null) return;
-        String[] q=prefs.getString("queue","").split(",");
-        int idx=prefs.getInt("queue_index",0);
-        int total=prefs.getInt("games_per_clone",13);
-        progress.setText("Clone " + Math.min(idx+1,q.length) + "/" + q.length
-            + "   Games " + prefs.getInt("games_done",0) + "/" + total);
+        if (progress == null || prefs == null) return;
+        String[] queue = prefs.getString("queue", "").split(",");
+        int index = prefs.getInt("queue_index", 0);
+        int totalGames = prefs.getInt("games_per_clone", 13);
+        int totalClones = queue.length == 1 && queue[0].isEmpty() ? 0 : queue.length;
+        progress.setText("Clone " + Math.min(index + 1, totalClones) + "/" + totalClones
+            + "  Games " + prefs.getInt("games_done", 0) + "/" + totalGames);
     }
 
     private void nextClone() {
-        String[] q=prefs.getString("queue","").split(",");
-        int idx=prefs.getInt("queue_index",0);
-        int total=prefs.getInt("games_per_clone",13);
-        if (prefs.getInt("games_done",0) < total) {
-            if (progress!=null) progress.setText("Finish " + total + " games first.");
+        String[] queue = prefs.getString("queue", "").split(",");
+        int index = prefs.getInt("queue_index", 0);
+        int totalGames = prefs.getInt("games_per_clone", 13);
+        if (prefs.getInt("games_done", 0) < totalGames) {
+            if (progress != null) progress.setText("Finish " + totalGames + " games first.");
             return;
         }
-        idx++;
-        prefs.edit().putInt("queue_index",idx).putInt("games_done",0).apply();
-        if (idx>=q.length || q.length==0 || q[0].isEmpty()) {
-            prefs.edit().putBoolean("sequence_active",false).apply();
-            if (progress!=null) progress.setText("All selected clones completed.");
+        index++;
+        prefs.edit().putInt("queue_index", index).putInt("games_done", 0).apply();
+        if (index >= queue.length || queue.length == 0 || queue[0].isEmpty()) {
+            prefs.edit().putBoolean("sequence_active", false).putBoolean("bot_enabled", false).apply();
+            botEnabled = false;
+            if (progress != null) progress.setText("All selected clones completed.");
             return;
         }
-        Intent launch=getPackageManager().getLaunchIntentForPackage(q[idx]);
-        if (launch!=null) {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(queue[index]);
+        if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
         }
@@ -138,13 +156,21 @@ public class BotService extends AccessibilityService {
     }
 
     private void removeControls() {
-        if (wm!=null && panel!=null) {
+        if (wm != null && panel != null) {
             try { wm.removeView(panel); } catch (Exception ignored) {}
         }
-        panel=null; progress=null;
+        panel = null;
+        progress = null;
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {\n        if (panel == null && Settings.canDrawOverlays(this)) showControls();\n    }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (panel == null) showControls();
+    }
+
     @Override public void onInterrupt() { removeControls(); }
-    @Override public void onDestroy() { removeControls(); super.onDestroy(); }
+
+    @Override public void onDestroy() {
+        removeControls();
+        super.onDestroy();
+    }
 }
