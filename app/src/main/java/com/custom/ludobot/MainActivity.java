@@ -179,23 +179,23 @@ public class MainActivity extends AppCompatActivity {
             checks.add(cb);
             root.addView(cb, root.getChildCount()-1);
         }
-        status.setText(ludoApps.size() + " Ludo launcher apps found. Tick the clones you want, then set the maximum count.");
+        status.setText(ludoApps.size() + " Ludo launcher apps found. Tick only the clones you want. The clone limit caps the selected list.");
     }
 
-    private void saveSelection() {
+    private boolean saveSelection() {
         int games = 13;
         try { games = Integer.parseInt(gamesInput.getText().toString().trim()); }
         catch (Exception ignored) {}
         if (games < 1 || games > 500) {
             gamesInput.setError("Enter a number from 1 to 500");
-            return;
+            return false;
         }
         int limit = 30;
         try { limit = Integer.parseInt(cloneCountInput.getText().toString().trim()); }
         catch (Exception ignored) {}
         if (limit < 1 || limit > 1000) {
             cloneCountInput.setError("Enter a number from 1 to 1000");
-            return;
+            return false;
         }
         SharedPreferences.Editor ed = prefs.edit().putInt("games_per_clone", games).putInt("clone_limit", limit);
         for (CheckBox cb : checks) {
@@ -203,23 +203,26 @@ public class MainActivity extends AppCompatActivity {
             if (tag instanceof String) ed.putBoolean("selected_" + tag, cb.isChecked());
         }
         ed.apply();
-        status.setText("Saved. Games per clone: " + games);
+        status.setText("Saved. Games per clone: " + games + ". Clone limit: " + limit + ".");
+        return true;
     }
 
     private void startSequence() {
-        saveSelection();
+        if (!saveSelection()) return;
         ArrayList<String> selected = new ArrayList<>();
         for (CheckBox cb : checks) {
             if (cb.isChecked()) {
-                // Package name is stored separately in the checkbox text after the label.
-                String text = cb.getText().toString();
-                int a = text.lastIndexOf("("), b = text.lastIndexOf(")");
-                if (a >= 0 && b > a) selected.add(text.substring(a+1,b));
+                Object tag = cb.getTag();
+                if (tag instanceof String) selected.add((String) tag);
             }
         }
         if (selected.isEmpty()) {
             status.setText("Select at least one clone first.");
             return;
+        }
+        int cloneLimit = prefs.getInt("clone_limit", 30);
+        if (selected.size() > cloneLimit) {
+            selected = new ArrayList<>(selected.subList(0, cloneLimit));
         }
         prefs.edit().putString("queue", android.text.TextUtils.join(",", selected))
             .putInt("queue_index", 0).putInt("games_done", 0).putBoolean("sequence_active", true).apply();
