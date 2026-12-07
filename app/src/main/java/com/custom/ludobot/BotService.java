@@ -159,12 +159,12 @@ public class BotService extends AccessibilityService {
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        botToggle = control(botEnabled ? "BOT ON" : "BOT OFF", botEnabled ? 0xFF087F5B : 0xFF475569);
+        botToggle = control(botEnabled ? "PAUSE" : "START", botEnabled ? 0xFF087F5B : 0xFF245A82);
         botToggle.setOnClickListener(v -> {
             botEnabled = !botEnabled;
             prefs.edit().putBoolean("bot_enabled", botEnabled).apply();
-            botToggle.setText(botEnabled ? "BOT ON" : "BOT OFF");
-            botToggle.setBackground(bg(botEnabled ? 0xFF087F5B : 0xFF475569, 7));
+            botToggle.setText(botEnabled ? "PAUSE" : "START");
+            botToggle.setBackground(bg(botEnabled ? 0xFF087F5B : 0xFF245A82, 7));
             updateProgress();
         });
         row1.addView(botToggle, new LinearLayout.LayoutParams(0, dp(34), 1));
@@ -188,8 +188,8 @@ public class BotService extends AccessibilityService {
         stop.setOnClickListener(v -> {
             botEnabled = false;
             prefs.edit().putBoolean("bot_enabled", false).putBoolean("sequence_active", false).apply();
-            botToggle.setText("BOT OFF");
-            botToggle.setBackground(bg(0xFF475569, 7));
+            botToggle.setText("START");
+            botToggle.setBackground(bg(0xFF245A82, 7));
             updateProgress();
         });
         LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(32), 1);
@@ -277,10 +277,11 @@ public class BotService extends AccessibilityService {
             prefs.edit().putBoolean("sequence_active", false).putBoolean("bot_enabled", false).apply();
             botEnabled = false;
             if (botToggle != null) {
-                botToggle.setText("BOT OFF");
-                botToggle.setBackground(bg(0xFF475569, 7));
+                botToggle.setText("START");
+                botToggle.setBackground(bg(0xFF245A82, 7));
             }
-            if (progress != null) progress.setText("All selected clones completed.");
+            if (progress != null) progress.setText("All selected clones completed. Returning Home.");
+            performGlobalAction(GLOBAL_ACTION_HOME);
             return;
         }
         Intent launch = getPackageManager().getLaunchIntentForPackage(queue[index]);
