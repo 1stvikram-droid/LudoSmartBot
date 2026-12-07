@@ -42,7 +42,7 @@ public class BotService extends AccessibilityService {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(dp(radiusDp));
-        d.setStroke(dp(1), 0x668FFFFFF);
+        d.setStroke(dp(1), 0x66FFFFFF);
         return d;
     }
 
