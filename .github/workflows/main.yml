@@ -3,8 +3,7 @@ name: Build Smart Ludo AI APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -12,89 +11,92 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Setup JDK
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: temurin
+          java-version: '17'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
 
-      - name: Prepare Android Project
+      - name: Repair Project Structure
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
+          mkdir -p app/src/main/java/com/custom/ludobot
           mkdir -p app/src/main/res/xml
 
-          touch gradle.properties
+          MAIN=$(find app -name MainActivity.java -print -quit)
+          BOT=$(find app -name BotService.java -print -quit)
 
-          grep -qxF 'android.useAndroidX=true' gradle.properties || \
-            echo 'android.useAndroidX=true' >> gradle.properties
+          if [ -n "$MAIN" ]; then
+            cp "$MAIN" app/src/main/java/com/custom/ludobot/MainActivity.java
+          fi
 
-          grep -qxF 'android.enableJetifier=true' gradle.properties || \
-            echo 'android.enableJetifier=true' >> gradle.properties
+          if [ -n "$BOT" ]; then
+            cp "$BOT" app/src/main/java/com/custom/ludobot/BotService.java
+          fi
+
+          test -f app/src/main/java/com/custom/ludobot/MainActivity.java
+          test -f app/src/main/java/com/custom/ludobot/BotService.java
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <application
                   android:label="Ludo Smart Bot"
-                  android:theme="@style/Theme.AppCompat.Light">
+                  android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
-
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
 
                   <service
                       android:name=".BotService"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                       android:exported="true">
-
                       <intent-filter>
                           <action android:name="android.accessibilityservice.AccessibilityService"/>
                       </intent-filter>
-
                       <meta-data
                           android:name="android.accessibilityservice"
                           android:resource="@xml/accessibility_service_config"/>
-
                   </service>
-
               </application>
           </manifest>
           EOF
 
           cat > app/src/main/res/xml/accessibility_service_config.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service
-              xmlns:android="http://schemas.android.com/apk/res/android"
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
               android:accessibilityEventTypes="typeAllMask"
               android:accessibilityFeedbackType="feedbackGeneric"
               android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
               android:canRetrieveWindowContent="true"
               android:canPerformGestures="true"
+              android:canTakeScreenshot="true"
               android:notificationTimeout="100"/>
           EOF
 
-          echo "Android project files prepared."
+          touch gradle.properties
+          grep -qxF 'android.useAndroidX=true' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+          echo "Project structure repaired."
+
+      - name: Build APK
+        run: gradle --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
