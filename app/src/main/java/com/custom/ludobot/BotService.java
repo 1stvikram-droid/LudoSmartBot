@@ -266,47 +266,95 @@ public class BotService extends AccessibilityService {
 
     private void updateProgress() {
         if (progress == null || prefs == null) return;
-        String q = prefs.getString("queue", "");
-        String[] queue = q.isEmpty() ? new String[0] : q.split(",");
         int index = prefs.getInt("queue_index", 0);
-        int total = prefs.getInt("games_per_clone", 13);
+        int totalApps = prefs.getInt("clone_limit", 30);
+        int games = prefs.getInt("games_per_clone", 13);
         int done = prefs.getInt("games_done", 0);
-        progress.setText("Clone " + Math.min(index + 1, queue.length) + "/" + queue.length
-            + "   Games " + done + "/" + total);
+        progress.setText("App " + Math.min(index + 1, totalApps) + "/" + totalApps
+            + "   Games " + done + "/" + games);
     }
 
+    /** After each app, return Home and find the next visible Ludo icon by its
+     * accessibility label and screen bounds. No package names or app launch intents. */
     private void nextClone() {
-        String q = prefs.getString("queue", "");
-        String[] queue = q.isEmpty() ? new String[0] : q.split(",");
-        int index = prefs.getInt("queue_index", 0);
-        int total = prefs.getInt("games_per_clone", 13);
-        if (prefs.getInt("games_done", 0) < total) {
-            if (progress != null) progress.setText("Games remaining: " + (total - prefs.getInt("games_done", 0)));
+        int done = prefs.getInt("games_done", 0);
+        int games = prefs.getInt("games_per_clone", 13);
+        if (done < games) {
+            if (progress != null) progress.setText("Games remaining: " + (games - done));
             return;
         }
-        index++;
-        prefs.edit().putInt("queue_index", index).putInt("games_done", 0).apply();
-        if (index >= queue.length) {
+        int next = prefs.getInt("queue_index", 0) + 1;
+        int limit = prefs.getInt("clone_limit", 30);
+        prefs.edit().putInt("queue_index", next).putInt("games_done", 0)
+            .putBoolean("awaiting_home_icon", next < limit).apply();
+        if (next >= limit) {
             prefs.edit().putBoolean("sequence_active", false).putBoolean("bot_enabled", false).apply();
             botEnabled = false;
             if (botToggle != null) {
                 botToggle.setText("START");
                 botToggle.setBackground(bg(0xFF245A82, 7));
             }
-            if (progress != null) progress.setText("All selected clones completed. Returning Home.");
+            if (progress != null) progress.setText("30-app limit reached. Sequence stopped.");
             performGlobalAction(GLOBAL_ACTION_HOME);
             return;
         }
-        Intent launch = getPackageManager().getLaunchIntentForPackage(queue[index]);
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            startActivity(launch);
-        } else if (progress != null) {
-            progress.setText("Cannot open next clone.");
-        }
-        updateProgress();
+        if (progress != null) progress.setText("App finished. Returning Home to find next Ludo icon...");
+        performGlobalAction(GLOBAL_ACTION_HOME);
     }
 
+    private void scanHomeForNextClone() {
+        if (prefs == null || !prefs.getBoolean("sequence_active", false)
+                || !prefs.getBoolean("awaiting_home_icon", false)) return;
+        android.view.accessibility.AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            setStatus("Home screen labels unavailable. Waiting for launcher accessibility tree...");
+            return;
+        }
+        java.util.ArrayList<android.view.accessibility.AccessibilityNodeInfo> candidates = new java.util.ArrayList<>();
+        collectLudoIcons(root, candidates);
+        java.util.Collections.sort(candidates, (a, b) -> {
+            android.graphics.Rect ra = new android.graphics.Rect();
+            android.graphics.Rect rb = new android.graphics.Rect();
+            a.getBoundsInScreen(ra); b.getBoundsInScreen(rb);
+            if (Math.abs(ra.top - rb.top) > 18) return Integer.compare(ra.top, rb.top);
+            return Integer.compare(ra.left, rb.left);
+        });
+        String visited = prefs.getString("visited_home_icons", "");
+        for (android.view.accessibility.AccessibilityNodeInfo node : candidates) {
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            node.getBoundsInScreen(bounds);
+            String key = bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom;
+            if (visited.contains("|" + key + "|")) continue;
+            android.view.accessibility.AccessibilityNodeInfo clickable = node;
+            while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
+            if (clickable == null) continue;
+            boolean clicked = clickable.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+            if (!clicked) continue;
+            prefs.edit().putString("visited_home_icons", visited + "|" + key + "|")
+                .putBoolean("awaiting_home_icon", false).apply();
+            tokenTapPending = false;
+            resultCounted = false;
+            if (progress != null) progress.setText("Opened visible Ludo icon " + (prefs.getInt("queue_index", 0) + 1)
+                + ". Playing " + prefs.getInt("games_per_clone", 13) + " games.");
+            return;
+        }
+        setStatus("No new visible Ludo icon label found. Keep clone icons on this Home page and check launcher labels.");
+    }
+
+    private void collectLudoIcons(android.view.accessibility.AccessibilityNodeInfo node,
+            java.util.ArrayList<android.view.accessibility.AccessibilityNodeInfo> out) {
+        if (node == null) return;
+        CharSequence text = node.getText();
+        CharSequence desc = node.getContentDescription();
+        String label = ((text == null ? "" : text.toString()) + " "
+            + (desc == null ? "" : desc.toString())).toLowerCase(java.util.Locale.ROOT);
+        if (label.contains("ludo") && !label.contains("smart bot") && !label.contains("ludo bot")) {
+            android.graphics.Rect r = new android.graphics.Rect();
+            node.getBoundsInScreen(r);
+            if (r.width() > 0 && r.height() > 0) out.add(node);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) collectLudoIcons(node.getChild(i), out);
+    }
 
     /** OCR fallback for result screens; uncertain screens are never acted on. */
     private void scheduleScreenshot() {
@@ -331,6 +379,7 @@ public class BotService extends AccessibilityService {
                                 if (buffer != null) buffer.close();
                                 if (bitmap != null) {
                                     screenshotCount++;
+                                    if (prefs != null && prefs.getBoolean("awaiting_home_icon", false)) scanHomeForNextClone();
                                     if (botEnabled && prefs != null && prefs.getBoolean("sequence_active", false))
                                         setStatus("Screen OK #" + screenshotCount + ". Checking dice...");
                                     runOcr(bitmap);
