@@ -22,6 +22,11 @@ jobs:
       with:
         gradle-version: '8.5'
 
+    - name: Fix gradle.properties automatically
+      run: |
+        echo "android.useAndroidX=true" >> gradle.properties
+        echo "android.enableJetifier=true" >> gradle.properties
+
     - name: Build Debug APK
       run: gradle assembleDebug
 
