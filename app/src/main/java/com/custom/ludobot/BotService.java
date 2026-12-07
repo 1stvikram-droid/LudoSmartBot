@@ -476,6 +476,17 @@ public class BotService extends AccessibilityService {
         }
     }
 
+
+    private boolean isOverBotControls(float x, float y) {
+        if (bubble != null && bubbleParams != null
+                && x >= bubbleParams.x && x <= bubbleParams.x + bubbleParams.width
+                && y >= bubbleParams.y && y <= bubbleParams.y + bubbleParams.height) return true;
+        if (panel != null && panelParams != null
+                && x >= panelParams.x && x <= panelParams.x + panelParams.width
+                && y >= panelParams.y && y <= panelParams.y + panelParams.height) return true;
+        return false;
+    }
+
     private void tapScreen(float x, float y) {
         Path path = new Path();
         path.moveTo(x, y);
