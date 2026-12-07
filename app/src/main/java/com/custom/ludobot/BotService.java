@@ -144,7 +144,7 @@ public class BotService extends AccessibilityService {
         panel=null; progress=null;
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {\n        if (panel == null && Settings.canDrawOverlays(this)) showControls();\n    }
     @Override public void onInterrupt() { removeControls(); }
     @Override public void onDestroy() { removeControls(); super.onDestroy(); }
 }
