@@ -51,6 +51,12 @@ public class BotService extends AccessibilityService {
     private int stableDiceValue = 0;
     private int stableDiceFrames = 0;
     private int preRollDiceValue = 0;
+    private boolean awaitingMoveVerification = false;
+    private int lastTappedTokenX = -1;
+    private int lastTappedTokenY = -1;
+    private int lastTappedTokenColor = -1;
+    private int tokenTapAttempts = 0;
+    private long lastMoveVerify = 0L;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -423,7 +429,9 @@ public class BotService extends AccessibilityService {
                             && !prefs.getBoolean("awaiting_home_icon", false)
                             && SystemClock.elapsedRealtime() - prefs.getLong("home_app_launch_time", 0L) > 7000L
                             && !hasPlayAgainText(result)) {
-                        if (tokenTapPending) {
+                        if (awaitingMoveVerification) {
+                            verifyTokenMove(bitmap);
+                        } else if (tokenTapPending) {
                             detectAndTapBottomToken(bitmap);
                         } else {
                             detectAndTapBottomDice(bitmap);
@@ -621,8 +629,42 @@ public class BotService extends AccessibilityService {
         tokenTapPending = false;
         stableDiceFrames = 0;
         preRollDiceValue = 0;
+        lastTappedTokenX = token.x;
+        lastTappedTokenY = token.y;
+        lastTappedTokenColor = token.color;
+        tokenTapAttempts = 1;
+        awaitingMoveVerification = true;
+        lastMoveVerify = now;
         tapScreen(token.x, token.y);
-        if (progress != null) progress.setText("Dice " + die.value + " read. Own-colour token selected.");
+        if (progress != null) progress.setText("Dice " + die.value + ". Token tapped. Verifying movement...");
+    }
+
+    /** Verify that the tapped token actually left its previous square.
+     * If it is still visibly there, retry the same token once; never cycle
+     * blindly through other tokens after a successful move. */
+    private void verifyTokenMove(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled() || !awaitingMoveVerification) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastMoveVerify < 2400L) return;
+        lastMoveVerify = now;
+        boolean stillThere = LudoVision.hasTokenColorNear(bitmap,
+                lastTappedTokenX, lastTappedTokenY, lastTappedTokenColor);
+        if (!stillThere) {
+            awaitingMoveVerification = false;
+            lastTappedTokenX = lastTappedTokenY = lastTappedTokenColor = -1;
+            tokenTapAttempts = 0;
+            if (progress != null) progress.setText("Token movement detected. Waiting for next turn...");
+            return;
+        }
+        if (tokenTapAttempts < 2 && botEnabled && prefs != null
+                && prefs.getBoolean("sequence_active", false)) {
+            tokenTapAttempts++;
+            tapScreen(lastTappedTokenX, lastTappedTokenY);
+            if (progress != null) progress.setText("Token still in place. Retrying token tap (" + tokenTapAttempts + "/2)...");
+        } else {
+            awaitingMoveVerification = false;
+            if (progress != null) progress.setText("Token did not move after retry. Waiting for next board state.");
+        }
     }
 
     private int tokenColorGroup(float[] hsv, int color) {
