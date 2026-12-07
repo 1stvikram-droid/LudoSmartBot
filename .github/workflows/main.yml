@@ -28,7 +28,7 @@ jobs:
         echo "android.enableJetifier=true" >> gradle.properties
         mkdir -p app/src/main/res/xml
 
-        NS="http://android.com"
+        NS="http://android.com""/apk/res/android"
         PKG=$(grep -rh "^package " app/src/main/java/ 2>/dev/null | head -n 1 | sed 's/package //;s/;//' | tr -d ' \r')
         MAIN_ACT=$(grep -rl "extends.*Activity" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
         ACC_SRV=$(grep -rl "extends.*AccessibilityService" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
