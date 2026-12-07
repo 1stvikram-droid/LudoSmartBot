@@ -1,0 +1,238 @@
+package com.custom.ludobot;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+public class MainActivity extends AppCompatActivity {
+    private static final String PREF = "bot_settings";
+    private final List<AppEntry> ludoApps = new ArrayList<>();
+    private final List<CheckBox> checks = new ArrayList<>();
+    private LinearLayout root;
+    private EditText gamesInput;
+    private TextView status;
+    private SharedPreferences prefs;
+
+    static class AppEntry {
+        String label, packageName;
+        AppEntry(String l, String p) { label=l; packageName=p; }
+    }
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+        buildUi();
+        loadLauncherApps();
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(28, 28, 28, 36);
+        scroll.addView(root);
+
+        TextView title = new TextView(this);
+        title.setText("LUDO SMART BOT");
+        title.setTextSize(26);
+        title.setPadding(0, 8, 0, 8);
+        root.addView(title);
+
+        TextView desc = new TextView(this);
+        desc.setText("Choose the Ludo Royal clones you want to manage. Set the number of games per clone, then start the sequence.");
+        desc.setTextSize(15);
+        root.addView(desc);
+
+        TextView gamesLabel = new TextView(this);
+        gamesLabel.setText("Games per selected clone");
+        gamesLabel.setTextSize(16);
+        gamesLabel.setPadding(0, 22, 0, 4);
+        root.addView(gamesLabel);
+
+        gamesInput = new EditText(this);
+        gamesInput.setInputType(2);
+        gamesInput.setSingleLine(true);
+        gamesInput.setText(String.valueOf(prefs.getInt("games_per_clone", 13)));
+        gamesInput.setHint("Example: 13");
+        root.addView(gamesInput);
+
+        TextView mode = new TextView(this);
+        mode.setText("Game mode: Classic 500 (selection is manual inside the game)");
+        mode.setTextSize(14);
+        mode.setPadding(0, 8, 0, 12);
+        root.addView(mode);
+
+        Button refresh = new Button(this);
+        refresh.setText("Refresh installed apps");
+        refresh.setOnClickListener(v -> loadLauncherApps());
+        root.addView(refresh);
+
+        TextView appsTitle = new TextView(this);
+        appsTitle.setText("Ludo Royal clones");
+        appsTitle.setTextSize(19);
+        appsTitle.setPadding(0, 18, 0, 6);
+        root.addView(appsTitle);
+
+        Button all = new Button(this);
+        all.setText("Select all shown clones");
+        all.setOnClickListener(v -> checks.forEach(c -> c.setChecked(true)));
+        root.addView(all);
+
+        Button none = new Button(this);
+        none.setText("Clear selection");
+        none.setOnClickListener(v -> checks.forEach(c -> c.setChecked(false)));
+        root.addView(none);
+
+        status = new TextView(this);
+        status.setTextSize(14);
+        status.setPadding(0, 12, 0, 12);
+        root.addView(status);
+
+        Button accessibility = new Button(this);
+        accessibility.setText("1. Enable Accessibility service");
+        accessibility.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        root.addView(accessibility);
+
+        Button overlay = new Button(this);
+        overlay.setText("2. Allow floating controls");
+        overlay.setOnClickListener(v -> {
+            if (!Settings.canDrawOverlays(this)) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } else status.setText("Floating window permission is already enabled.");
+        });
+        root.addView(overlay);
+
+        Button save = new Button(this);
+        save.setText("Save selected clones");
+        save.setOnClickListener(v -> saveSelection());
+        root.addView(save);
+
+        Button start = new Button(this);
+        start.setText("START clone sequence");
+        start.setOnClickListener(v -> startSequence());
+        root.addView(start);
+
+        TextView note = new TextView(this);
+        note.setText("\nImportant: this build manages the clone list and sequence. It does not yet make reliable Ludo moves or detect match completion automatically. Use the floating Game +1 / Next clone controls to confirm progress. Choose the 500 Classic table manually in each clone.");
+        note.setTextSize(13);
+        note.setPadding(0, 14, 0, 0);
+        root.addView(note);
+        setContentView(scroll);
+    }
+
+    private void loadLauncherApps() {
+        checks.clear();
+        ludoApps.clear();
+        int firstDynamic = Math.max(0, root.getChildCount() - 1);
+        while (root.getChildCount() > 0) {
+            View v = root.getChildAt(root.getChildCount()-1);
+            if (v.getTag() != null && "app_entry".equals(v.getTag())) root.removeView(v);
+            else break;
+        }
+        Intent launcher = new Intent(Intent.ACTION_MAIN, null);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> list = pm.queryIntentActivities(launcher, 0);
+        for (ResolveInfo ri : list) {
+            String label = ri.loadLabel(pm).toString();
+            String pkg = ri.activityInfo.packageName;
+            String hay = (label + " " + pkg).toLowerCase();
+            if (hay.contains("ludo") && (hay.contains("royal") || label.toLowerCase().contains("ludo"))) {
+                ludoApps.add(new AppEntry(label, pkg));
+            }
+        }
+        Collections.sort(ludoApps, (a,b) -> a.label.compareToIgnoreCase(b.label));
+        for (AppEntry app : ludoApps) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(app.label + "  (" + app.packageName + ")");
+            cb.setTextSize(13);
+            cb.setTag(app.packageName);
+            cb.setChecked(prefs.getBoolean("selected_" + app.packageName, false));
+            checks.add(cb);
+            cb.setTag("app_entry");
+            root.addView(cb, root.getChildCount()-1);
+        }
+        status.setText(ludoApps.size() + " matching launcher apps found. Select only the clones you want.");
+    }
+
+    private void saveSelection() {
+        int games = 13;
+        try { games = Integer.parseInt(gamesInput.getText().toString().trim()); }
+        catch (Exception ignored) {}
+        if (games < 1 || games > 500) {
+            gamesInput.setError("Enter a number from 1 to 500");
+            return;
+        }
+        SharedPreferences.Editor ed = prefs.edit().putInt("games_per_clone", games);
+        for (CheckBox cb : checks) {
+            Object tag = cb.getTag();
+            if (tag instanceof String) ed.putBoolean("selected_" + tag, cb.isChecked());
+        }
+        ed.apply();
+        status.setText("Saved. Games per clone: " + games);
+    }
+
+    private void startSequence() {
+        saveSelection();
+        ArrayList<String> selected = new ArrayList<>();
+        for (CheckBox cb : checks) {
+            if (cb.isChecked()) {
+                // Package name is stored separately in the checkbox text after the label.
+                String text = cb.getText().toString();
+                int a = text.lastIndexOf("("), b = text.lastIndexOf(")");
+                if (a >= 0 && b > a) selected.add(text.substring(a+1,b));
+            }
+        }
+        if (selected.isEmpty()) {
+            status.setText("Select at least one clone first.");
+            return;
+        }
+        prefs.edit().putString("queue", android.text.TextUtils.join(",", selected))
+            .putInt("queue_index", 0).putInt("games_done", 0).putBoolean("sequence_active", true).apply();
+        if (!Settings.canDrawOverlays(this)) {
+            status.setText("Allow floating controls first, then press START again.");
+            return;
+        }
+        startService(new Intent(this, BotService.class).setAction(BotService.ACTION_SHOW));
+        launchCurrent();
+    }
+
+    private void launchCurrent() {
+        String[] queue = prefs.getString("queue", "").split(",");
+        int index = prefs.getInt("queue_index", 0);
+        if (index >= queue.length || queue.length == 0 || queue[0].isEmpty()) {
+            prefs.edit().putBoolean("sequence_active", false).apply();
+            status.setText("All selected clones completed.");
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(queue[index]);
+        if (launch == null) {
+            status.setText("Cannot launch: " + queue[index]);
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(launch);
+        status.setText("Opened clone " + (index+1) + " of " + queue.length
+            + ". Complete " + prefs.getInt("games_per_clone",13) + " games, then use floating controls.");
+    }
+}
