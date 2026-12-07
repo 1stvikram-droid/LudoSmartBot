@@ -44,6 +44,7 @@ public class BotService extends AccessibilityService {
     private boolean resultCounted = false;
     private long lastPlayAgainTap = 0L;
     private long lastResultCount = 0L;
+    private long lastDiceTap = 0L;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -329,7 +330,14 @@ public class BotService extends AccessibilityService {
         }
         try {
             textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener(this::handleRecognizedText)
+                .addOnSuccessListener(result -> {
+                    handleRecognizedText(result);
+                    if (botEnabled && prefs != null
+                            && prefs.getBoolean("sequence_active", false)
+                            && !hasPlayAgainText(result)) {
+                        detectAndTapBottomDice(bitmap);
+                    }
+                })
                 .addOnFailureListener(e -> { })
                 .addOnCompleteListener(task -> {
                     if (!bitmap.isRecycled()) bitmap.recycle();
@@ -385,6 +393,86 @@ public class BotService extends AccessibilityService {
             } else {
                 tapScreen(playBounds.exactCenterX(), playBounds.exactCenterY());
             }
+        }
+    }
+
+
+    private boolean hasPlayAgainText(Text text) {
+        for (Text.TextBlock block : text.getTextBlocks()) {
+            String s = block.getText() == null ? "" : block.getText().toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("[^a-z0-9]", "");
+            if (s.contains("playagain")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Simple offline dice-button detector. Searches only the lower board area because
+     * the user's seat is always at the bottom. It looks for a compact, nearly-square
+     * bright die face containing several dark pip pixels, then taps its centre.
+     * This deliberately does not try to choose a token after the roll.
+     */
+    private void detectAndTapBottomDice(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled() || !botEnabled || prefs == null
+                || !prefs.getBoolean("sequence_active", false)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastDiceTap < 4200L) return;
+
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        float density = getResources().getDisplayMetrics().density;
+        int minSize = Math.max(24, (int)(30 * density));
+        int maxSize = Math.max(minSize + 8, (int)(68 * density));
+        int step = Math.max(4, (int)(6 * density));
+        int yStart = (int)(h * 0.52f);
+        int yEnd = (int)(h * 0.94f);
+        int xStart = (int)(w * 0.08f);
+        int xEnd = (int)(w * 0.92f);
+
+        double bestScore = 0.0;
+        int bestX = -1, bestY = -1;
+        for (int size = minSize; size <= maxSize; size += Math.max(4, (int)(8 * density))) {
+            for (int cy = yStart + size / 2; cy <= yEnd - size / 2; cy += step) {
+                for (int cx = xStart + size / 2; cx <= xEnd - size / 2; cx += step) {
+                    int white = 0;
+                    int dark = 0;
+                    int samples = 0;
+                    int inner = size / 7;
+                    for (int yy = cy - size / 2 + inner; yy < cy + size / 2 - inner; yy += 2) {
+                        for (int xx = cx - size / 2 + inner; xx < cx + size / 2 - inner; xx += 2) {
+                            int color = bitmap.getPixel(xx, yy);
+                            int red = android.graphics.Color.red(color);
+                            int green = android.graphics.Color.green(color);
+                            int blue = android.graphics.Color.blue(color);
+                            int high = Math.max(red, Math.max(green, blue));
+                            int low = Math.min(red, Math.min(green, blue));
+                            if (red > 205 && green > 205 && blue > 205) white++;
+                            if (high < 95 && low < 80) dark++;
+                            samples++;
+                        }
+                    }
+                    if (samples == 0) continue;
+                    double whiteRatio = white / (double)samples;
+                    double darkRatio = dark / (double)samples;
+                    if (whiteRatio < 0.48 || darkRatio < 0.008 || darkRatio > 0.24) continue;
+
+                    // A real die face usually has a bright body and a handful of dark pips.
+                    double score = whiteRatio * 1.4 - Math.abs(darkRatio - 0.055) * 2.2;
+                    if (score > bestScore && !isOverBotControls(cx, cy)) {
+                        bestScore = score;
+                        bestX = cx;
+                        bestY = cy;
+                    }
+                }
+            }
+        }
+
+        // Conservative threshold avoids tapping ordinary white board cells.
+        if (bestX >= 0 && bestScore >= 0.48 && botEnabled
+                && prefs.getBoolean("sequence_active", false)) {
+            lastDiceTap = now;
+            tapScreen(bestX, bestY);
+            if (progress != null) progress.setText("Dice tapped (offline detector).");
         }
     }
 
