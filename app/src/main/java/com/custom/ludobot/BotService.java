@@ -321,13 +321,13 @@ public class BotService extends AccessibilityService {
         });
         String visited = prefs.getString("visited_home_icons", "");
         for (android.view.accessibility.AccessibilityNodeInfo node : candidates) {
-            android.graphics.Rect bounds = new android.graphics.Rect();
-            node.getBoundsInScreen(bounds);
-            String key = bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom;
-            if (visited.contains("|" + key + "|")) continue;
             android.view.accessibility.AccessibilityNodeInfo clickable = node;
             while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
             if (clickable == null) continue;
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            clickable.getBoundsInScreen(bounds);
+            String key = bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom;
+            if (visited.contains("|" + key + "|")) continue;
             boolean clicked = clickable.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
             if (!clicked) continue;
             prefs.edit().putString("visited_home_icons", visited + "|" + key + "|")
