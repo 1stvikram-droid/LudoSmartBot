@@ -28,6 +28,7 @@ jobs:
         echo "android.enableJetifier=true" >> gradle.properties
         mkdir -p app/src/main/res/xml
 
+        NS="http://android.com"
         PKG=$(grep -rh "^package " app/src/main/java/ 2>/dev/null | head -n 1 | sed 's/package //;s/;//' | tr -d ' \r')
         MAIN_ACT=$(grep -rl "extends.*Activity" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
         ACC_SRV=$(grep -rl "extends.*AccessibilityService" app/src/main/java/ 2>/dev/null | head -n 1 | xargs -I{} basename {} .java)
@@ -39,7 +40,7 @@ jobs:
         if [ ! -f app/src/main/AndroidManifest.xml ]; then
           cat << EOF > app/src/main/AndroidManifest.xml
         <?xml version="1.0" encoding="utf-8"?>
-        <manifest xmlns:android="http://android.com">
+        <manifest xmlns:android="$NS">
             <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
             <application
                 android:label="Ludo Smart Bot"
@@ -69,9 +70,9 @@ jobs:
         fi
 
         if [ ! -f app/src/main/res/xml/accessibility_service_config.xml ]; then
-          cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
+          cat << EOF > app/src/main/res/xml/accessibility_service_config.xml
         <?xml version="1.0" encoding="utf-8"?>
-        <accessibility-service xmlns:android="http://android.com"
+        <accessibility-service xmlns:android="$NS"
             android:accessibilityEventTypes="typeAllMask"
             android:accessibilityFeedbackType="feedbackGeneric"
             android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
