@@ -45,6 +45,8 @@ public class BotService extends AccessibilityService {
     private long lastPlayAgainTap = 0L;
     private long lastResultCount = 0L;
     private long lastDiceTap = 0L;
+    private boolean tokenTapPending = false;
+    private long lastTokenTap = 0L;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -335,7 +337,11 @@ public class BotService extends AccessibilityService {
                     if (botEnabled && prefs != null
                             && prefs.getBoolean("sequence_active", false)
                             && !hasPlayAgainText(result)) {
-                        detectAndTapBottomDice(bitmap);
+                        if (tokenTapPending) {
+                            detectAndTapBottomToken(bitmap);
+                        } else {
+                            detectAndTapBottomDice(bitmap);
+                        }
                     }
                 })
                 .addOnFailureListener(e -> { })
@@ -471,11 +477,110 @@ public class BotService extends AccessibilityService {
         if (bestX >= 0 && bestScore >= 0.48 && botEnabled
                 && prefs.getBoolean("sequence_active", false)) {
             lastDiceTap = now;
+            tokenTapPending = true;
             tapScreen(bestX, bestY);
-            if (progress != null) progress.setText("Dice tapped (offline detector).");
+            if (progress != null) progress.setText("Dice tapped. Looking for your token...");
         }
     }
 
+
+
+    /**
+     * Offline token picker: looks for a small, round, saturated token belonging to
+     * the bottom seat. It does not assume a fixed player colour. Among candidates it
+     * prefers the one nearest the board centre, which generally favours a token that
+     * has already entered the track over tokens parked in the home yard.
+     */
+    private void detectAndTapBottomToken(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled() || !tokenTapPending
+                || !botEnabled || prefs == null
+                || !prefs.getBoolean("sequence_active", false)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastTokenTap < 2500L) return;
+
+        final int scale = 3;
+        int sw = Math.max(1, bitmap.getWidth() / scale);
+        int sh = Math.max(1, bitmap.getHeight() / scale);
+        int y0 = (int)(sh * 0.50f);
+        boolean[] seen = new boolean[sw * sh];
+        int[] queue = new int[sw * sh];
+        float[] hsv = new float[3];
+        int bestX = -1, bestY = -1;
+        double bestScore = Double.MAX_VALUE;
+
+        for (int sy = y0; sy < sh; sy++) {
+            for (int sx = 2; sx < sw - 2; sx++) {
+                int start = sy * sw + sx;
+                if (seen[start]) continue;
+                int color = bitmap.getPixel(Math.min(bitmap.getWidth()-1, sx*scale),
+                    Math.min(bitmap.getHeight()-1, sy*scale));
+                android.graphics.Color.colorToHSV(color, hsv);
+                int group = tokenColorGroup(hsv, color);
+                if (group < 0) { seen[start] = true; continue; }
+
+                int head = 0, tail = 0;
+                queue[tail++] = start;
+                seen[start] = true;
+                int minX=sx, maxX=sx, minY=sy, maxY=sy, count=0;
+                long sumX=0, sumY=0;
+                while (head < tail) {
+                    int idx = queue[head++];
+                    int px = idx % sw, py = idx / sw;
+                    count++; sumX += px; sumY += py;
+                    if (px < minX) minX=px; if (px > maxX) maxX=px;
+                    if (py < minY) minY=py; if (py > maxY) maxY=py;
+                    int[] ns = {idx-1, idx+1, idx-sw, idx+sw};
+                    for (int ni : ns) {
+                        if (ni < 0 || ni >= sw*sh || seen[ni]) continue;
+                        int nx=ni%sw, ny=ni/sw;
+                        if (ny < y0 || nx < 2 || nx >= sw-2) { seen[ni]=true; continue; }
+                        int nc=bitmap.getPixel(Math.min(bitmap.getWidth()-1,nx*scale),
+                            Math.min(bitmap.getHeight()-1,ny*scale));
+                        float[] nhsv=new float[3];
+                        android.graphics.Color.colorToHSV(nc,nhsv);
+                        if (tokenColorGroup(nhsv,nc)==group) {
+                            seen[ni]=true;
+                            if (tail < queue.length) queue[tail++]=ni;
+                        }
+                    }
+                }
+                int bw=maxX-minX+1, bh=maxY-minY+1;
+                if (count < 12 || count > 260 || bw < 4 || bh < 4 || bw > 25 || bh > 25) continue;
+                double ratio=bw/(double)bh;
+                if (ratio < 0.62 || ratio > 1.55) continue;
+                double cx=sumX/(double)count, cy=sumY/(double)count;
+                double dx=(cx-sw*0.5)/(sw*0.5), dy=(cy-sh*0.70)/(sh*0.5);
+                double score=dx*dx + dy*dy;
+                if (score < bestScore && !isOverBotControls(cx*scale,cy*scale)) {
+                    bestScore=score;
+                    bestX=(int)(cx*scale);
+                    bestY=(int)(cy*scale);
+                }
+            }
+        }
+        if (bestX >= 0 && botEnabled && prefs.getBoolean("sequence_active", false)) {
+            lastTokenTap=now;
+            tokenTapPending=false;
+            tapScreen(bestX,bestY);
+            if (progress != null) progress.setText("Bottom token tapped. Waiting for next roll...");
+        } else if (now - lastDiceTap > 9000L) {
+            tokenTapPending=false;
+            if (progress != null) progress.setText("No clear token found. Waiting safely.");
+        }
+    }
+
+    private int tokenColorGroup(float[] hsv, int color) {
+        int r=android.graphics.Color.red(color);
+        int g=android.graphics.Color.green(color);
+        int b=android.graphics.Color.blue(color);
+        if (hsv[1] < 0.48f || hsv[2] < 0.30f) return -1;
+        float h=hsv[0];
+        if (h < 18 || h >= 345) return 0;       // red
+        if (h >= 35 && h < 78) return 1;        // yellow
+        if (h >= 78 && h < 165) return 2;       // green
+        if (h >= 185 && h < 260) return 3;      // blue
+        return -1;
+    }
 
     private boolean isOverBotControls(float x, float y) {
         if (bubble != null && bubbleParams != null
