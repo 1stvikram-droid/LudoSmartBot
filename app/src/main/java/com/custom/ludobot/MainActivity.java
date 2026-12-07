@@ -143,7 +143,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(start);
 
         TextView note = new TextView(this);
-        note.setText("\nImportant: this build manages the clone list and sequence. It does not yet make reliable Ludo moves or detect match completion automatically. Use the floating Game +1 / Next clone controls to confirm progress. Choose the 500 Classic table manually in each clone.");
+        note.setText("\nCurrent status: clone selection, per-clone game target, floating Start/Pause/Stop controls and OCR-based Play Again handling are included. Live board reading (dice, token positions and legal move taps) is still experimental/not connected, so this build must not be treated as a fully playing bot yet. Choose Classic 500 manually in each clone.");
         note.setTextSize(13);
         note.setPadding(0, 14, 0, 0);
         root.addView(note);
@@ -225,12 +225,14 @@ public class MainActivity extends AppCompatActivity {
             selected = new ArrayList<>(selected.subList(0, cloneLimit));
         }
         prefs.edit().putString("queue", android.text.TextUtils.join(",", selected))
-            .putInt("queue_index", 0).putInt("games_done", 0).putBoolean("sequence_active", true).apply();
+            .putInt("queue_index", 0).putInt("games_done", 0)
+            .putBoolean("sequence_active", true).putBoolean("bot_enabled", false).apply();
         if (!isAccessibilityEnabled()) {
             status.setText("Enable Ludo Smart Bot in Accessibility settings first.");
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             return;
         }
+        prefs.edit().putBoolean("bot_enabled", true).apply();
         launchCurrent();
     }
 
