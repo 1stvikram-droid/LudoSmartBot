@@ -143,7 +143,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(start);
 
         TextView note = new TextView(this);
-        note.setText("\nCurrent status: clone selection, per-clone game target, floating Start/Pause/Stop controls and OCR-based Play Again handling are included. Live board reading (dice, token positions and legal move taps) is still experimental/not connected, so this build must not be treated as a fully playing bot yet. Choose Classic 500 manually in each clone.");
+        note.setText("\nOffline play mode: the bot tries to detect the bottom-side die, tap it, then find and tap a coloured token on the bottom side. It does not use Gemini or an API key. Visual detection is heuristic and may choose an imperfect move; test one clone first. Choose Classic 500 manually in each clone.");
         note.setTextSize(13);
         note.setPadding(0, 14, 0, 0);
         root.addView(note);
