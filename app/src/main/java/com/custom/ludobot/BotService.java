@@ -48,6 +48,9 @@ public class BotService extends AccessibilityService {
     private boolean tokenTapPending = false;
     private long lastTokenTap = 0L;
     private long screenshotCount = 0L;
+    private int stableDiceValue = 0;
+    private int stableDiceFrames = 0;
+    private int preRollDiceValue = 0;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -561,6 +564,10 @@ public class BotService extends AccessibilityService {
                 && prefs.getBoolean("sequence_active", false)) {
             lastDiceTap = now;
             tokenTapPending = true;
+            stableDiceValue = 0;
+            stableDiceFrames = 0;
+            LudoVision.Die before = LudoVision.readDie(bitmap);
+            preRollDiceValue = before == null ? 0 : before.value;
             tapScreen(bestX, bestY);
             if (progress != null) progress.setText("Dice tapped. Looking for your token...");
         }
@@ -579,77 +586,41 @@ public class BotService extends AccessibilityService {
                 || !botEnabled || prefs == null
                 || !prefs.getBoolean("sequence_active", false)) return;
         long now = SystemClock.elapsedRealtime();
-        if (now - lastTokenTap < 2500L) return;
+        if (now - lastTokenTap < 1800L) return;
 
-        final int scale = 3;
-        int sw = Math.max(1, bitmap.getWidth() / scale);
-        int sh = Math.max(1, bitmap.getHeight() / scale);
-        int y0 = (int)(sh * 0.50f);
-        boolean[] seen = new boolean[sw * sh];
-        int[] queue = new int[sw * sh];
-        float[] hsv = new float[3];
-        int bestX = -1, bestY = -1;
-        double bestScore = Double.MAX_VALUE;
+        // Wait until the rolled die is stable in two consecutive screenshots.
+        LudoVision.Die die = LudoVision.readDie(bitmap);
+        if (die == null) {
+            stableDiceValue = 0;
+            stableDiceFrames = 0;
+            if (progress != null) progress.setText("Dice result not clear yet. Reading screen again...");
+            return;
+        }
+        if (die.value == stableDiceValue) stableDiceFrames++;
+        else {
+            stableDiceValue = die.value;
+            stableDiceFrames = 1;
+        }
+        if (stableDiceFrames < 2) {
+            if (progress != null) progress.setText("Dice detected: " + die.value + ". Confirming...");
+            return;
+        }
 
-        for (int sy = y0; sy < sh; sy++) {
-            for (int sx = 2; sx < sw - 2; sx++) {
-                int start = sy * sw + sx;
-                if (seen[start]) continue;
-                int color = bitmap.getPixel(Math.min(bitmap.getWidth()-1, sx*scale),
-                    Math.min(bitmap.getHeight()-1, sy*scale));
-                android.graphics.Color.colorToHSV(color, hsv);
-                int group = tokenColorGroup(hsv, color);
-                if (group < 0) { seen[start] = true; continue; }
-
-                int head = 0, tail = 0;
-                queue[tail++] = start;
-                seen[start] = true;
-                int minX=sx, maxX=sx, minY=sy, maxY=sy, count=0;
-                long sumX=0, sumY=0;
-                while (head < tail) {
-                    int idx = queue[head++];
-                    int px = idx % sw, py = idx / sw;
-                    count++; sumX += px; sumY += py;
-                    if (px < minX) minX=px; if (px > maxX) maxX=px;
-                    if (py < minY) minY=py; if (py > maxY) maxY=py;
-                    int[] ns = {idx-1, idx+1, idx-sw, idx+sw};
-                    for (int ni : ns) {
-                        if (ni < 0 || ni >= sw*sh || seen[ni]) continue;
-                        int nx=ni%sw, ny=ni/sw;
-                        if (ny < y0 || nx < 2 || nx >= sw-2) { seen[ni]=true; continue; }
-                        int nc=bitmap.getPixel(Math.min(bitmap.getWidth()-1,nx*scale),
-                            Math.min(bitmap.getHeight()-1,ny*scale));
-                        float[] nhsv=new float[3];
-                        android.graphics.Color.colorToHSV(nc,nhsv);
-                        if (tokenColorGroup(nhsv,nc)==group) {
-                            seen[ni]=true;
-                            if (tail < queue.length) queue[tail++]=ni;
-                        }
-                    }
-                }
-                int bw=maxX-minX+1, bh=maxY-minY+1;
-                if (count < 12 || count > 260 || bw < 4 || bh < 4 || bw > 25 || bh > 25) continue;
-                double ratio=bw/(double)bh;
-                if (ratio < 0.62 || ratio > 1.55) continue;
-                double cx=sumX/(double)count, cy=sumY/(double)count;
-                double dx=(cx-sw*0.5)/(sw*0.5), dy=(cy-sh*0.70)/(sh*0.5);
-                double score=dx*dx + dy*dy;
-                if (score < bestScore && !isOverBotControls((float)(cx*scale),(float)(cy*scale))) {
-                    bestScore=score;
-                    bestX=(int)(cx*scale);
-                    bestY=(int)(cy*scale);
-                }
+        LudoVision.Token token = LudoVision.findBottomToken(bitmap, die.value);
+        if (token == null) {
+            if (now - lastDiceTap > 11000L) {
+                tokenTapPending = false;
+                stableDiceFrames = 0;
+                if (progress != null) progress.setText("No confident legal token found. Not tapping blindly.");
             }
+            return;
         }
-        if (bestX >= 0 && botEnabled && prefs.getBoolean("sequence_active", false)) {
-            lastTokenTap=now;
-            tokenTapPending=false;
-            tapScreen(bestX,bestY);
-            if (progress != null) progress.setText("Bottom token tapped. Waiting for next roll...");
-        } else if (now - lastDiceTap > 9000L) {
-            tokenTapPending=false;
-            if (progress != null) progress.setText("No clear token found. Waiting safely.");
-        }
+
+        lastTokenTap = now;
+        tokenTapPending = false;
+        stableDiceFrames = 0;
+        tapScreen(token.x, token.y);
+        if (progress != null) progress.setText("Dice " + die.value + " read. Own-colour token selected.");
     }
 
     private int tokenColorGroup(float[] hsv, int color) {
