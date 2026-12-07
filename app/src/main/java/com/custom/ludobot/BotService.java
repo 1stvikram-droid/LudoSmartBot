@@ -4,6 +4,18 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
+import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
@@ -26,6 +38,12 @@ public class BotService extends AccessibilityService {
     private TextView botToggle;
     private boolean botEnabled;
     private int touchSlop;
+    private final Handler scanHandler = new Handler(Looper.getMainLooper());
+    private TextRecognizer textRecognizer;
+    private boolean scanActive = false;
+    private boolean resultCounted = false;
+    private long lastPlayAgainTap = 0L;
+    private long lastResultCount = 0L;
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -33,7 +51,10 @@ public class BotService extends AccessibilityService {
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         botEnabled = prefs.getBoolean("bot_enabled", false);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         showBubble();
+        scanActive = true;
+        scheduleScreenshot();
     }
 
     private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + 0.5f); }
@@ -272,6 +293,99 @@ public class BotService extends AccessibilityService {
         updateProgress();
     }
 
+
+    /** OCR fallback for result screens; uncertain screens are never acted on. */
+    private void scheduleScreenshot() {
+        scanHandler.postDelayed(() -> {
+            if (!scanActive) return;
+            try {
+                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
+                    new TakeScreenshotCallback() {
+                        @Override public void onSuccess(ScreenshotResult result) {
+                            Bitmap bitmap = null;
+                            try {
+                                HardwareBuffer buffer = result.getHardwareBuffer();
+                                Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                                if (hardware != null) bitmap = hardware.copy(Bitmap.Config.ARGB_8888, false);
+                                if (buffer != null) buffer.close();
+                                if (bitmap != null) runOcr(bitmap);
+                            } catch (Exception ignored) {
+                                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+                            } finally {
+                                scheduleScreenshot();
+                            }
+                        }
+                        @Override public void onFailure(int errorCode) { scheduleScreenshot(); }
+                    });
+            } catch (Exception ignored) { scheduleScreenshot(); }
+        }, 1800);
+    }
+
+    private void runOcr(Bitmap bitmap) {
+        if (textRecognizer == null || bitmap == null) {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            return;
+        }
+        try {
+            textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener(this::handleRecognizedText)
+                .addOnFailureListener(e -> { })
+                .addOnCompleteListener(task -> {
+                    if (!bitmap.isRecycled()) bitmap.recycle();
+                });
+        } catch (Exception e) {
+            if (!bitmap.isRecycled()) bitmap.recycle();
+        }
+    }
+
+    private void handleRecognizedText(Text text) {
+        StringBuilder all = new StringBuilder();
+        android.graphics.Rect playBounds = null;
+        boolean resultScreen = false;
+        for (Text.TextBlock block : text.getTextBlocks()) {
+            String normalized = (block.getText() == null ? "" : block.getText())
+                .toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+            all.append(' ').append(normalized);
+            if (normalized.contains("playagain")) {
+                if (block.getBoundingBox() != null) playBounds = new android.graphics.Rect(block.getBoundingBox());
+            }
+            if (normalized.contains("victory") || normalized.contains("defeat")
+                    || normalized.contains("youwin") || normalized.contains("youlose")
+                    || normalized.contains("gameover")) resultScreen = true;
+        }
+
+        if ((resultScreen || playBounds != null) && !resultCounted) {
+            prefs.edit().putInt("games_done", prefs.getInt("games_done", 0) + 1).apply();
+            resultCounted = true;
+            lastResultCount = SystemClock.elapsedRealtime();
+            updateProgress();
+        }
+        if (!resultScreen && playBounds == null
+                && SystemClock.elapsedRealtime() - lastResultCount > 2500) {
+            resultCounted = false;
+        }
+
+        // Seeing "500" is not proof that the selected table is Classic 500.
+        if (all.toString().contains("classic500") || all.toString().contains("500classic")) {
+            prefs.edit().putBoolean("classic_500_text_seen", true).apply();
+        }
+
+        long now = SystemClock.elapsedRealtime();
+        if (playBounds != null && now - lastPlayAgainTap > 5000) {
+            lastPlayAgainTap = now;
+            tapScreen(playBounds.exactCenterX(), playBounds.exactCenterY());
+        }
+    }
+
+    private void tapScreen(float x, float y) {
+        Path path = new Path();
+        path.moveTo(x, y);
+        GestureDescription gesture = new GestureDescription.Builder()
+            .addStroke(new GestureDescription.StrokeDescription(path, 0, 70))
+            .build();
+        dispatchGesture(gesture, null, null);
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (bubble == null && panel == null && wm != null) showBubble();
     }
@@ -279,6 +393,9 @@ public class BotService extends AccessibilityService {
     @Override public void onInterrupt() { collapsePanel(); }
 
     @Override public void onDestroy() {
+        scanActive = false;
+        scanHandler.removeCallbacksAndMessages(null);
+        if (textRecognizer != null) { textRecognizer.close(); textRecognizer = null; }
         if (bubble != null) { try { wm.removeView(bubble); } catch (Exception ignored) {} bubble = null; }
         if (panel != null) { try { wm.removeView(panel); } catch (Exception ignored) {} panel = null; }
         super.onDestroy();
