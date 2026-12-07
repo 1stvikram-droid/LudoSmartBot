@@ -370,13 +370,15 @@ public class BotService extends AccessibilityService {
             prefs.edit().putBoolean("classic_500_text_seen", true).apply();
         }
 
+        // Never perform game taps while the user has switched the bot OFF.
+        // Only act on a clearly OCR-detected Play Again control while a sequence is active.
         long now = SystemClock.elapsedRealtime();
-        if (playBounds != null && now - lastPlayAgainTap > 5000) {
+        boolean sequence = prefs.getBoolean("sequence_active", false);
+        if (botEnabled && sequence && playBounds != null && now - lastPlayAgainTap > 5000) {
             lastPlayAgainTap = now;
             int completed = prefs.getInt("games_done", 0);
             int target = prefs.getInt("games_per_clone", 13);
-            boolean sequence = prefs.getBoolean("sequence_active", false);
-            if (sequence && completed >= target) {
+            if (completed >= target) {
                 // Finished the requested games for this clone: open the next selected clone.
                 scanHandler.postDelayed(this::nextClone, 900);
             } else {
