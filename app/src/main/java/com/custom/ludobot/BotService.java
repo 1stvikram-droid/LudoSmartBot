@@ -601,7 +601,8 @@ public class BotService extends AccessibilityService {
             stableDiceValue = die.value;
             stableDiceFrames = 1;
         }
-        if (stableDiceFrames < 2) {
+        int requiredFrames = (preRollDiceValue != 0 && die.value == preRollDiceValue) ? 4 : 2;
+        if (stableDiceFrames < requiredFrames) {
             if (progress != null) progress.setText("Dice detected: " + die.value + ". Confirming...");
             return;
         }
@@ -619,6 +620,7 @@ public class BotService extends AccessibilityService {
         lastTokenTap = now;
         tokenTapPending = false;
         stableDiceFrames = 0;
+        preRollDiceValue = 0;
         tapScreen(token.x, token.y);
         if (progress != null) progress.setText("Dice " + die.value + " read. Own-colour token selected.");
     }
