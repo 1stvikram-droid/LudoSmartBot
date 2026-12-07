@@ -36,11 +36,11 @@ jobs:
           MAIN=$(find app -name MainActivity.java -print -quit)
           BOT=$(find app -name BotService.java -print -quit)
 
-          if [ -n "$MAIN" ]; then
+          if [ -n "$MAIN" ] && [ "$MAIN" != "app/src/main/java/com/custom/ludobot/MainActivity.java" ]; then
             cp "$MAIN" app/src/main/java/com/custom/ludobot/MainActivity.java
           fi
 
-          if [ -n "$BOT" ]; then
+          if [ -n "$BOT" ] && [ "$BOT" != "app/src/main/java/com/custom/ludobot/BotService.java" ]; then
             cp "$BOT" app/src/main/java/com/custom/ludobot/BotService.java
           fi
 
