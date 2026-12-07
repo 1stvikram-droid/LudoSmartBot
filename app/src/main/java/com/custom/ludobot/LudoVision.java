@@ -99,65 +99,128 @@ public final class LudoVision {
      * tokens nearest the track centre are preferred.
      */
     public static Token findBottomToken(Bitmap image, int dice) {
-        if(image==null||image.isRecycled()) return null;
-        final int scale=3, w=image.getWidth()/scale, h=image.getHeight()/scale;
-        final int yStart=(int)(h*.48f);
-        int[] hueCount=new int[4];
-        float[] hsv=new float[3];
-        for(int y=(int)(h*.60f);y<h;y+=2) for(int x=0;x<w;x+=2) {
-            int c=image.getPixel(Math.min(image.getWidth()-1,x*scale),Math.min(image.getHeight()-1,y*scale));
-            Color.colorToHSV(c,hsv);
-            int g=colorGroup(hsv);
-            if(g>=0) hueCount[g]++;
-        }
-        int own=0;
-        for(int i=1;i<4;i++) if(hueCount[i]>hueCount[own]) own=i;
-        if(hueCount[own]<8) return null;
+        if (image == null || image.isRecycled()) return null;
+        final int scale = 3;
+        final int w = image.getWidth() / scale, h = image.getHeight() / scale;
+        if (w < 100 || h < 150) return null;
 
-        boolean[] seen=new boolean[w*h];
-        int[] q=new int[w*h];
-        Token best=null; float bestScore=-Float.MAX_VALUE;
-        for(int sy=yStart;sy<h-2;sy++) for(int sx=2;sx<w-2;sx++) {
-            int start=sy*w+sx;
-            if(seen[start]) continue;
-            int c=image.getPixel(sx*scale,sy*scale);
-            Color.colorToHSV(c,hsv);
-            int group=colorGroup(hsv);
-            if(group!=own) { seen[start]=true; continue; }
-            int head=0,tail=0,minX=sx,maxX=sx,minY=sy,maxY=sy,count=0;
-            long sumX=0,sumY=0;
-            q[tail++]=start; seen[start]=true;
-            while(head<tail) {
-                int p=q[head++],x=p%w,y=p/w;
-                count++; sumX+=x; sumY+=y;
-                minX=Math.min(minX,x); maxX=Math.max(maxX,x);
-                minY=Math.min(minY,y); maxY=Math.max(maxY,y);
-                int[] ns={p-1,p+1,p-w,p+w};
-                for(int ni:ns) {
-                    if(ni<0||ni>=w*h||seen[ni]) continue;
-                    int nx=ni%w,ny=ni/w;
-                    if(nx<2||nx>=w-2||ny<yStart||ny>=h) { seen[ni]=true; continue; }
-                    int nc=image.getPixel(nx*scale,ny*scale);
-                    Color.colorToHSV(nc,hsv);
-                    if(colorGroup(hsv)==own) { seen[ni]=true; if(tail<q.length) q[tail++]=ni; }
+        // The original working bot identified the bottom-left seat from this
+        // stable home-area sample. Keep that seat anchor instead of guessing
+        // the player's colour from whichever colour happens to dominate below.
+        float[] hsv = new float[3];
+        int own = sampleGroup(image, .08f, .65f);
+        if (own < 0) {
+            int[] counts = new int[4];
+            for (int y = (int)(h * .57f); y < (int)(h * .76f); y += 2) {
+                for (int x = (int)(w * .03f); x < (int)(w * .38f); x += 2) {
+                    int c = image.getPixel(Math.min(image.getWidth()-1, x*scale),
+                                           Math.min(image.getHeight()-1, y*scale));
+                    Color.colorToHSV(c, hsv);
+                    int g = colorGroup(hsv);
+                    if (g >= 0) counts[g]++;
                 }
             }
-            int bw=maxX-minX+1,bh=maxY-minY+1;
-            if(count<10||count>300||bw<4||bh<4||bw>28||bh>28) continue;
-            float ratio=bw/(float)bh;
-            if(ratio<.62f||ratio>1.55f) continue;
-            float x=sumX/(float)count,y=sumY/(float)count;
-            boolean yard=y>h*.68f&&(x<w*.42f||x>w*.58f);
-            if(dice!=6&&yard) continue;
-            float cx=w*.5f,cy=h*.58f;
-            float distance=(float)(Math.pow((x-cx)/(w*.5f),2)+Math.pow((y-cy)/(h*.5f),2));
-            float score=(yard&&dice==6?2.0f:0f)-distance;
-            if(score>bestScore) {
-                bestScore=score;
-                best=new Token((int)(x*scale),(int)(y*scale),own,Math.min(.95f,.55f+count/500f));
+            own = 0;
+            for (int i=1;i<4;i++) if (counts[i] > counts[own]) own=i;
+            if (counts[own] < 5) own = -1;
+        }
+        if (own < 0) return null;
+
+        boolean[] seen = new boolean[w*h];
+        int[] queue = new int[w*h];
+        Token best = null;
+        float bestScore = -Float.MAX_VALUE;
+
+        // Search the actual track area, not the whole bottom half. Home bases
+        // are excluded so a non-six roll cannot accidentally select a parked
+        // token. Small, partial colour blobs are still retained as candidates.
+        int y0 = (int)(h*.325f), y1=(int)(h*.75f);
+        int x0=(int)(w*.03f), x1=(int)(w*.97f);
+        for (int sy=y0; sy<y1; sy++) {
+            for (int sx=x0; sx<x1; sx++) {
+                if (isBottomHomeBase(sx, sy, w, h)) continue;
+                int start=sy*w+sx;
+                if (seen[start]) continue;
+                int c=image.getPixel(sx*scale,sy*scale);
+                Color.colorToHSV(c,hsv);
+                if (colorGroup(hsv)!=own) { seen[start]=true; continue; }
+
+                int head=0,tail=0,minX=sx,maxX=sx,minY=sy,maxY=sy,count=0;
+                long sumX=0,sumY=0;
+                queue[tail++]=start; seen[start]=true;
+                while(head<tail) {
+                    int p=queue[head++], x=p%w, y=p/w;
+                    count++; sumX+=x; sumY+=y;
+                    minX=Math.min(minX,x); maxX=Math.max(maxX,x);
+                    minY=Math.min(minY,y); maxY=Math.max(maxY,y);
+                    int[] ns={p-1,p+1,p-w,p+w};
+                    for(int ni:ns) {
+                        if(ni<0||ni>=w*h||seen[ni]) continue;
+                        int nx=ni%w, ny=ni/w;
+                        if(nx<x0||nx>=x1||ny<y0||ny>=y1||isBottomHomeBase(nx,ny,w,h)) {
+                            seen[ni]=true; continue;
+                        }
+                        Color.colorToHSV(image.getPixel(nx*scale,ny*scale),hsv);
+                        if(colorGroup(hsv)==own) {
+                            seen[ni]=true;
+                            if(tail<queue.length) queue[tail++]=ni;
+                        }
+                    }
+                }
+                int bw=maxX-minX+1,bh=maxY-minY+1;
+                if(count<5||count>500||bw<3||bh<3||bw>34||bh>34) continue;
+                float ratio=bw/(float)bh;
+                if(ratio<.48f||ratio>1.9f) continue;
+                float cx=sumX/(float)count, cy=sumY/(float)count;
+                float dx=(cx-w*.5f)/(w*.5f), dy=(cy-h*.53f)/(h*.53f);
+                float centrality=1f-(dx*dx+dy*dy)*.35f;
+                float compact=count/(float)(bw*bh);
+                float score=centrality + compact*.45f + Math.min(count,80)*.002f;
+                if(score>bestScore) {
+                    bestScore=score;
+                    best=new Token(Math.round(cx*scale),Math.round(cy*scale),own,
+                        Math.min(.90f,.48f+compact*.35f));
+                }
             }
         }
-        return best!=null&&best.confidence>=.56f?best:null;
+        if (best != null) return best;
+
+        // Six fallback: inspect each known bottom-left yard token position.
+        // This is a deliberate low-confidence fallback, not a random board tap.
+        if (dice == 6) {
+            float[][] base={{.16f,.618f},{.278f,.618f},{.16f,.672f},{.278f,.672f}};
+            Token yardBest=null;
+            int yardScore=-1;
+            for(float[] point:base) {
+                int cx=(int)(image.getWidth()*point[0]);
+                int cy=(int)(image.getHeight()*point[1]);
+                int hits=0;
+                for(int oy=-12;oy<=12;oy+=4) for(int ox=-12;ox<=12;ox+=4) {
+                    int px=Math.max(0,Math.min(image.getWidth()-1,cx+ox));
+                    int py=Math.max(0,Math.min(image.getHeight()-1,cy+oy));
+                    Color.colorToHSV(image.getPixel(px,py),hsv);
+                    if(colorGroup(hsv)==own) hits++;
+                }
+                if(hits>yardScore) {
+                    yardScore=hits;
+                    yardBest=new Token(cx,cy,own,Math.min(.68f,.35f+hits*.012f));
+                }
+            }
+            if(yardBest!=null && yardScore>=3) return yardBest;
+        }
+        return null;
+    }
+
+    private static int sampleGroup(Bitmap image, float nx, float ny) {
+        int x=Math.max(0,Math.min(image.getWidth()-1,(int)(image.getWidth()*nx)));
+        int y=Math.max(0,Math.min(image.getHeight()-1,(int)(image.getHeight()*ny)));
+        float[] hsv=new float[3];
+        Color.colorToHSV(image.getPixel(x,y),hsv);
+        return colorGroup(hsv);
+    }
+
+    private static boolean isBottomHomeBase(int x,int y,int w,int h) {
+        return x < w*.38f && y > h*.56f;
     }
 
     private static int colorGroup(float[] hsv) {
