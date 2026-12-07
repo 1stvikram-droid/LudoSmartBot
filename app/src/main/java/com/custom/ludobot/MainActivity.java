@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -126,13 +125,10 @@ public class MainActivity extends AppCompatActivity {
         root.addView(accessibility);
 
         Button overlay = new Button(this);
-        overlay.setText("2. Allow floating controls");
+        overlay.setText("2. Floating controls use Accessibility permission");
         overlay.setOnClickListener(v -> {
-            if (!Settings.canDrawOverlays(this)) {
-                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-            } else status.setText("Floating window permission is already enabled.");
+            if (isAccessibilityEnabled()) status.setText("Accessibility is ON. Floating controls should appear.");
+            else startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         });
         root.addView(overlay);
 
@@ -227,11 +223,26 @@ public class MainActivity extends AppCompatActivity {
         }
         prefs.edit().putString("queue", android.text.TextUtils.join(",", selected))
             .putInt("queue_index", 0).putInt("games_done", 0).putBoolean("sequence_active", true).apply();
-        if (!Settings.canDrawOverlays(this)) {
-            status.setText("Allow floating controls first, then press START again.");
+        if (!isAccessibilityEnabled()) {
+            status.setText("Enable Ludo Smart Bot in Accessibility settings first.");
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             return;
         }
         launchCurrent();
+    }
+
+    private boolean isAccessibilityEnabled() {
+        String expected = getPackageName() + "/" + BotService.class.getName();
+        try {
+            int enabled = Settings.Secure.getInt(getContentResolver(),
+                Settings.Secure.ACCESSIBILITY_ENABLED, 0);
+            if (enabled != 1) return false;
+            String services = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return services != null && services.toLowerCase().contains(expected.toLowerCase());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void launchCurrent() {
