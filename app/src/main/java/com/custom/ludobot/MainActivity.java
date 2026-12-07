@@ -144,10 +144,8 @@ public class MainActivity extends AppCompatActivity {
         checks.clear();
         ludoApps.clear();
         int firstDynamic = Math.max(0, root.getChildCount() - 1);
-        while (root.getChildCount() > 0) {
-            View v = root.getChildAt(root.getChildCount()-1);
-            if (v instanceof CheckBox) root.removeView(v);
-            else break;
+        for (int i = root.getChildCount() - 1; i >= 0; i--) {
+            if (root.getChildAt(i) instanceof CheckBox) root.removeViewAt(i);
         }
         Intent launcher = new Intent(Intent.ACTION_MAIN, null);
         launcher.addCategory(Intent.CATEGORY_LAUNCHER);
