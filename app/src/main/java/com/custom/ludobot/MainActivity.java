@@ -28,6 +28,7 @@ public class MainActivity extends AppCompatActivity {
     private final List<CheckBox> checks = new ArrayList<>();
     private LinearLayout root;
     private EditText gamesInput;
+    private EditText cloneCountInput;
     private TextView status;
     private SharedPreferences prefs;
 
@@ -73,6 +74,19 @@ public class MainActivity extends AppCompatActivity {
         gamesInput.setText(String.valueOf(prefs.getInt("games_per_clone", 13)));
         gamesInput.setHint("Example: 13");
         root.addView(gamesInput);
+
+        TextView cloneCountLabel = new TextView(this);
+        cloneCountLabel.setText("Maximum number of clones to process");
+        cloneCountLabel.setTextSize(16);
+        cloneCountLabel.setPadding(0, 18, 0, 4);
+        root.addView(cloneCountLabel);
+
+        cloneCountInput = new EditText(this);
+        cloneCountInput.setInputType(2);
+        cloneCountInput.setSingleLine(true);
+        cloneCountInput.setText(String.valueOf(prefs.getInt("clone_limit", 30)));
+        cloneCountInput.setHint("Example: 30");
+        root.addView(cloneCountInput);
 
         TextView mode = new TextView(this);
         mode.setText("Game mode: Classic 500 (selection is manual inside the game)");
@@ -150,7 +164,7 @@ public class MainActivity extends AppCompatActivity {
         Intent launcher = new Intent(Intent.ACTION_MAIN, null);
         launcher.addCategory(Intent.CATEGORY_LAUNCHER);
         PackageManager pm = getPackageManager();
-        List<ResolveInfo> list = pm.queryIntentActivities(launcher, 0);
+        List<ResolveInfo> list = pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL);
         for (ResolveInfo ri : list) {
             String label = ri.loadLabel(pm).toString();
             String pkg = ri.activityInfo.packageName;
@@ -169,7 +183,7 @@ public class MainActivity extends AppCompatActivity {
             checks.add(cb);
             root.addView(cb, root.getChildCount()-1);
         }
-        status.setText(ludoApps.size() + " matching launcher apps found. Select only the clones you want.");
+        status.setText(ludoApps.size() + " Ludo launcher apps found. Tick the clones you want, then set the maximum count.");
     }
 
     private void saveSelection() {
@@ -180,7 +194,14 @@ public class MainActivity extends AppCompatActivity {
             gamesInput.setError("Enter a number from 1 to 500");
             return;
         }
-        SharedPreferences.Editor ed = prefs.edit().putInt("games_per_clone", games);
+        int limit = 30;
+        try { limit = Integer.parseInt(cloneCountInput.getText().toString().trim()); }
+        catch (Exception ignored) {}
+        if (limit < 1 || limit > 1000) {
+            cloneCountInput.setError("Enter a number from 1 to 1000");
+            return;
+        }
+        SharedPreferences.Editor ed = prefs.edit().putInt("games_per_clone", games).putInt("clone_limit", limit);
         for (CheckBox cb : checks) {
             Object tag = cb.getTag();
             if (tag instanceof String) ed.putBoolean("selected_" + tag, cb.isChecked());
